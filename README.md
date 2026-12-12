@@ -36,6 +36,7 @@ JSON Response
 ├── chat.py               # Interactive terminal / CLI recommendation interface
 ├── db.py                 # SQLite database initialization & querying
 ├── graph.py              # LangGraph workflow, state, and nodes
+├── tracing.py            # LangSmith configuration, run tags, and trace flushing
 ├── main.py               # FastAPI application with /recommend endpoint
 ├── data/
 │   ├── products.json     # Sample product catalog
@@ -78,11 +79,27 @@ cp .env.example .env       # macOS / Linux
 
 Edit `.env` to configure your preferred LLM provider:
 ```env
-LLM_PROVIDER=openai
-OPENAI_API_KEY=your_openai_api_key_here
-OPENAI_MODEL=gpt-4o-mini
+LLM_PROVIDER=gemini
+GEMINI_API_KEY=your_gemini_api_key_here
+GEMINI_MODEL=gemini-1.5-flash
 ```
 *(Supports `openai`, `gemini`, and `groq`. If no API key is provided, an intelligent rule-based fallback automatically activates so the service functions immediately).*
+
+### 5. Configure LangSmith Tracing
+Add your LangSmith credentials to `.env`:
+```env
+LANGSMITH_TRACING=true
+LANGSMITH_ENDPOINT=https://api.smith.langchain.com
+LANGSMITH_API_KEY=your_langsmith_api_key_here
+LANGSMITH_PROJECT=ecommerce-ai-recommender
+```
+When `LANGSMITH_API_KEY` is configured, both the FastAPI server and the CLI automatically send traces to LangSmith, capturing:
+- **LangGraph workflow** execution (`extract_requirements`, `filter_products`, `recommend`)
+- **LLM calls** (`ChatGoogleGenerativeAI`, `ChatOpenAI`, `ChatGroq`) with prompts, responses, and token usage
+- **SQLite catalog filtering** (`sqlite_search_and_filter`) inputs and matched candidates
+- **Execution time** (latency per workflow, node, and LLM call)
+- **Errors & fallbacks** (LLM/JSON errors and fallback metadata/tags)
+- **Source tags**: `fastapi` for `/recommend` API requests and `cli` for `chat.py` sessions
 
 ---
 
@@ -95,6 +112,11 @@ python main.py
 Or directly with Uvicorn:
 ```bash
 uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+Or run the interactive CLI:
+```bash
+python chat.py
 ```
 
 The interactive API documentation (Swagger UI) is available at:

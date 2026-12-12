@@ -124,8 +124,6 @@ def search_and_filter_products(
         rows = cursor.fetchall()
         results = [row_to_dict(r) for r in rows]
 
-        # If strict filtering returns empty (e.g. price slightly lower or category slight mismatch),
-        # perform a relaxed keyword/category search
         if not results and (category or keywords):
             fallback_query = "SELECT * FROM products WHERE 1=1"
             fallback_params: List[Any] = []

@@ -1,21 +1,29 @@
 import os
+from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional
-from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, status
+from fastapi import BackgroundTasks, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+
+from tracing import (
+    configure_langsmith,
+    flush_langsmith_traces,
+    get_langsmith_run_config,
+)
+
+configure_langsmith()
 
 from db import get_all_products, init_db
 from graph import recommendation_graph
 
-load_dotenv()
-
-from contextlib import asynccontextmanager
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
-    yield
+    try:
+        yield
+    finally:
+        flush_langsmith_traces()
 
 app = FastAPI(
     title="E-commerce AI Product Recommendation API",
@@ -24,7 +32,6 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Enable CORS for convenience
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -34,9 +41,6 @@ app.add_middleware(
 )
 
 
-# ---------------------------------------------------------
-# Request & Response Models
-# ---------------------------------------------------------
 class RecommendRequest(BaseModel):
     query: str = Field(
         ...,
@@ -78,9 +82,6 @@ class RecommendResponse(BaseModel):
     recommendations: List[ProductItem]
 
 
-# ---------------------------------------------------------
-# Endpoints
-# ---------------------------------------------------------
 @app.get("/", tags=["Health"])
 def root():
     return {
@@ -111,7 +112,7 @@ def list_products():
     status_code=status.HTTP_200_OK,
     tags=["Recommendation"],
 )
-def recommend_products(request: RecommendRequest):
+def recommend_products(request: RecommendRequest, background_tasks: BackgroundTasks):
     """
     Executes the LangGraph pipeline:
     Query -> Extract Requirements -> Search Product Data -> Filter Products -> LLM Recommendation -> Response
@@ -129,8 +130,12 @@ def recommend_products(request: RecommendRequest):
             "summary": "",
         }
 
-        # Run state graph
-        result_state = recommendation_graph.invoke(initial_state)
+        run_config = get_langsmith_run_config(
+            source="fastapi",
+            metadata={"endpoint": "/recommend"},
+        )
+        result_state = recommendation_graph.invoke(initial_state, config=run_config)
+        background_tasks.add_task(flush_langsmith_traces)
 
         recs = result_state.get("recommendations", [])
         return RecommendResponse(
